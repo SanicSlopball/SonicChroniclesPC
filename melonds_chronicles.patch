@@ -1,0 +1,195 @@
+--- melonDS/src/SPU.h	2026-10-19 16:32:32.000000000 -0500
++++ melonDS/src/SPU.h	2026-11-08 15:45:22.951503266 -0600
+@@ -26,6 +26,8 @@
+ 
+ namespace melonDS
+ {
++// SonicChroniclesWide: called when a channel keys on; returns true to silence that voice (replaced music). nullptr = off.
++extern bool (*SPUKeyOnHook)(u32 num);
+ 
+ class NDS;
+ class SPU;
+@@ -80,6 +82,7 @@
+     u8 Pan = 0;
+ 
+     bool KeyOn = false;
++    bool HookMute = false;   // SonicChroniclesWide: this voice is computed as usual but not heard (music replaced)
+     u32 Timer = 0;
+     s32 Pos = 0;
+     s16 PrevSample[3] {};
+@@ -289,7 +292,9 @@
+     bool Degrade10Bit = false;
+     bool Mute;
+ 
++public:   // SonicChroniclesWide: the worker reads voice state and sets HookMute
+     std::array<SPUChannel, 16> Channels;
++private:
+     std::array<SPUCaptureUnit, 2> Capture;
+ };
+ 
+--- melonDS/src/SPU.cpp	2026-10-19 16:32:32.000000000 -0500
++++ melonDS/src/SPU.cpp	2026-11-08 15:44:14.506890765 -0600
+@@ -32,6 +32,7 @@
+ 
+ namespace melonDS
+ {
++bool (*SPUKeyOnHook)(u32 num) = nullptr;
+ using Platform::Log;
+ using Platform::LogLevel;
+ 
+@@ -645,6 +646,7 @@
+     {
+         Start();
+         KeyOn = false;
++        HookMute = SPUKeyOnHook ? SPUKeyOnHook(Num) : false;
+     }
+ 
+     // 1 sample = 512 cycles at 16MHz
+@@ -721,6 +723,7 @@
+         }
+     }
+ 
++    if (HookMute) return 0;
+     val <<= VolumeShift;
+     val *= Volume;
+     return val;
+--- melonDS/src/NDSCart.h	2026-10-19 16:32:32.000000000 -0500
++++ melonDS/src/NDSCart.h	2026-11-08 21:26:20.544919944 -0600
+@@ -38,6 +38,8 @@
+ }
+ namespace melonDS::NDSCart
+ {
++extern void (*CartCmdHook)(const u8* cmd, u32 len);
++extern bool CartFast;   // SonicChroniclesWide: cartridge transfers at one cycle per byte unit   // SonicChroniclesWide: every cartridge command (song detection)
+ 
+ class NDSCartSlot;
+ 
+--- melonDS/src/NDSCart.cpp	2026-10-19 16:32:32.000000000 -0500
++++ melonDS/src/NDSCart.cpp	2026-11-08 21:26:20.544517453 -0600
+@@ -43,6 +43,8 @@
+ 
+ namespace NDSCart
+ {
++void (*CartCmdHook)(const u8* cmd, u32 len) = nullptr;
++bool CartFast = false;
+ 
+ enum
+ {
+@@ -794,6 +796,7 @@
+            ROMCommand[4], ROMCommand[5], ROMCommand[6], ROMCommand[7],
+            datasize);*/
+ 
++    if (Parent.CartActive && Parent.CPUSelect == Num && CartCmdHook) CartCmdHook(ROMCommand, datasize);   // SonicChroniclesWide: song detection
+     if (Parent.CartActive && Parent.CPUSelect == Num)
+         Parent.Cart->ROMCommandStart(Parent, ROMCommand);
+ 
+@@ -811,7 +814,7 @@
+     // gap2 delay applies before each 0x200 byte block (including the first block)
+     // TODO: advance read position if bit28 is set
+ 
+-    u32 xfercycle = (ROMCnt & (1<<27)) ? 8 : 5;
++    u32 xfercycle = (ROMCnt & (1<<27)) ? 8 : 5; if (CartFast) xfercycle = 1;   // SonicChroniclesWide: CartFast = cartridge data arrives at once (tutorial-video race)
+     u32 cmddelay = 8 + (ROMCnt & 0x1FFF);
+     if (datasize) cmddelay += ((ROMCnt >> 16) & 0x3F);
+ 
+@@ -885,7 +888,7 @@
+     if (ROMTransferPos >= ROMTransferLen)
+         return;
+ 
+-    u32 xfercycle = (ROMCnt & (1<<27)) ? 8 : 5;
++    u32 xfercycle = (ROMCnt & (1<<27)) ? 8 : 5; if (CartFast) xfercycle = 1;   // SonicChroniclesWide: CartFast = cartridge data arrives at once (tutorial-video race)
+     u32 delay = 4;
+     if (!(ROMTransferPos & 0x1FF))
+         delay += ((ROMCnt >> 16) & 0x3F);
+@@ -926,7 +929,7 @@
+ 
+ void NDSCartSlot::Interface::ROMAdvanceSend()
+ {
+-    u32 xfercycle = (ROMCnt & (1<<27)) ? 8 : 5;
++    u32 xfercycle = (ROMCnt & (1<<27)) ? 8 : 5; if (CartFast) xfercycle = 1;   // SonicChroniclesWide: CartFast = cartridge data arrives at once (tutorial-video race)
+     u32 delay = 4;
+ 
+     if (ROMTransferPos < ROMTransferLen)
+--- melonDS/src/GPU2D_Soft.h	2026-10-30 22:23:07.000000000 -0500
++++ melonDS/src/GPU2D_Soft.h	2026-11-08 20:32:33.551934652 -0600
+@@ -22,6 +22,7 @@
+ 
+ namespace melonDS
+ {
++extern bool Hi3DCapOn; extern u8 Hi3DMask[192 * 256]; extern u8 Hi3DUnd[192 * 256 * 3];   // SonicChroniclesWide: engine A, per pixel: 3D on top (1) / colour under it
+ class SoftRenderer;
+ 
+ class SoftRenderer2D : public Renderer2D
+--- melonDS/src/GPU2D_Soft.cpp	2026-10-30 22:23:06.000000000 -0500
++++ melonDS/src/GPU2D_Soft.cpp	2026-11-08 20:32:33.418800274 -0600
+@@ -22,6 +22,7 @@
+ 
+ namespace melonDS
+ {
++bool Hi3DCapOn = false; u8 Hi3DMask[192 * 256]; u8 Hi3DUnd[192 * 256 * 3];   // SonicChroniclesWide (high-resolution 3D)
+ int Shift2DX = 0; bool Shift2DObj = true;   // Addendum 117: Rush 1 final boss: BG only (its sprites are shifted by the game's sprite camera hooks)   // widescreen (Addendum 108): horizontal view shift for BG and OBJ (set by the worker in boss arenas)
+ 
+ 
+@@ -397,12 +398,28 @@
+     // can likely be optimized
+ 
+     if (skipBG_) { for (int i = 0; i < 256; i++) dst[i] = 0; return; }
++    const bool hi3d_ = Hi3DCapOn && GPU2D.Num == 0 && line < 192;   // SonicChroniclesWide: where the 3D layer shows, and what is under it
+     for (int i = 0; i < 256; i++)
+     {
+         u32 val1 = BGOBJLine[i];
+         u32 val2 = BGOBJLine[256+i];
+ 
+         dst[i] = ColorComposite(i, val1, val2);
++        if (hi3d_)
++        {
++            u8 m = 0; const u32 f1 = val1 >> 24, bc = GPU2D.BlendCnt;
++            if ((f1 & 0x40) && !(f1 & 0x80))
++            {
++                u32 f2 = val2 >> 24, t2 = (f2 & 0x80) ? 0x1000 : (f2 & 0x40) ? 0x0100 : (f2 << 8);
++                bool blend3d = (bc & t2) != 0;
++                bool bright = !blend3d && (bc & 0x01) && (WindowMask[i] & 0x20) && ((bc >> 6) & 3) >= 2;   // brightness effect on the 3D: keep 1x
++                bool evblend = !blend3d && (bc & 0x01) && (WindowMask[i] & 0x20) && ((bc >> 6) & 3) == 1;
++                if (!bright && !evblend) m = 1;
++            }
++            Hi3DMask[line * 256 + i] = m;
++            u8* u = &Hi3DUnd[(line * 256 + i) * 3]; u32 c = val2;
++            u[0] = ((c & 0x3F) << 2) | ((c & 0x3F) >> 4); u[1] = (((c >> 8) & 0x3F) << 2) | (((c >> 8) & 0x3F) >> 4); u[2] = (((c >> 16) & 0x3F) << 2) | (((c >> 16) & 0x3F) >> 4);
++        }
+     }
+ }
+ 
+--- melonDS/src/ARM.cpp	2026-10-26 23:51:08.000000000 -0500
++++ melonDS/src/ARM.cpp	2026-11-08 21:24:37.128248972 -0600
+@@ -23,6 +23,7 @@
+ #include "DSi.h"
+ #include "ARM.h"
+ #include "TraceOracle.h"
++namespace melonDS { bool CwRingOn = false; u32 CwRing[256][4]; u32 CwRingPos = 0; }
+ #include "ARMInterpreter.h"
+ #include "AREngine.h"
+ #include "ARMJIT.h"
+@@ -551,6 +552,7 @@
+ void ARMv5::PrefetchAbort()
+ {
+     Log(LogLevel::Warn, "ARM9: prefetch abort (%08X)\n", R[15]);
++    if (CwRingOn) { for (u32 k = CwRingPos - 256; k != CwRingPos; k++) Log(LogLevel::Warn, "  ring %08X %08X lr %08X sp %08X\n", CwRing[k & 255][0], CwRing[k & 255][1], CwRing[k & 255][2], CwRing[k & 255][3]); CwRingOn = false; }
+ 
+     u32 oldcpsr = CPSR;
+     CPSR &= ~0xBF;
+@@ -677,6 +679,7 @@
+ 
+                 // actually execute
+                 u32 icode = (CurInstr >> 6) & 0x3FF;
++                if (CwRingOn) { CwRing[CwRingPos & 255][0] = (R[15] - 4) | 1; CwRing[CwRingPos & 255][1] = CurInstr & 0xFFFF; CwRing[CwRingPos & 255][2] = R[14]; CwRing[CwRingPos & 255][3] = R[13]; CwRingPos++; }   // SonicChroniclesWide debug
+                 ARMInterpreter::THUMBInstrTable[icode](this);
+             }
+             else
+@@ -691,6 +694,7 @@
+                 NextInstr[1] = CodeRead32(R[15], false);
+ 
+                 if (TraceOracle::HookActive && TraceOracle::HookHit(R[15] - 8)) TraceOracle::PCHook(R, R[15] - 8);
++                if (CwRingOn) { CwRing[CwRingPos & 255][0] = R[15] - 8; CwRing[CwRingPos & 255][1] = CurInstr; CwRing[CwRingPos & 255][2] = R[14]; CwRing[CwRingPos & 255][3] = R[13]; CwRingPos++; }   // SonicChroniclesWide debug
+                 // actually execute
+                 if (CheckCondition(CurInstr >> 28))
+                 {

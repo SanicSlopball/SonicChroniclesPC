@@ -1,0 +1,25 @@
+# Game data and saves are never committed
+*.nds
+*.sav
+*.dsv
+*.cst
+screenshots/
+
+# Your music (only the README in mods/music is part of the project)
+wide/mods/music/*
+!wide/mods/music/README.txt
+
+# Per-user files written at run time
+wide/settings.json
+wide/logs/
+states/
+__pycache__/
+
+# Build outputs
+chronworker
+chronworker.exe
+winout/
+melonDS/build*/
+wide/native/*.so
+wide/native/*.dll
+*.o
