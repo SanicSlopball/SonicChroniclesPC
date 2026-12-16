@@ -1,0 +1,31 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Sonic Chronicles: The Dark Brotherhood",
+  "system": "NDS",
+  "type": "recomp",
+  "original": {
+    "region": "USA",
+    "sha1": "f4ff8291b38bf9a33ab280fb9f7625cf4d549473"
+  },
+  "project": "SonicChroniclesWide",
+  "status": "playable",
+  "targets": [
+    "Windows"
+  ],
+  "toolchain": "melonDS",
+  "approach": "Patched melonDS runs the unmodified game; a Python and pygame front end with native libraries draws a 16:9 battle view and 2x to 4x 3D, and adds custom music replacement and cheats.",
+  "maintainers": [
+    {
+      "name": "SanicSlopball",
+      "link": "https://github.com/SanicSlopball"
+    }
+  ],
+  "help": [],
+  "tags": [
+    "widescreen",
+    "16:9",
+    "melonDS",
+    "custom-music"
+  ],
+  "notes": "16:9 view for battles only; exploring and menus keep the two DS screens in a chosen layout. Replaces any of the game's 26 songs with the player's own audio files, and has cheats and a live party panel. Wide battles checked in 13 bosses, including all three Imperator Ix fights. Not finished in testing: Ix fight 3 (the chase); the Super Sonic fight and the credits have not been reached. Windows build in releases; Linux build for development and testing."
+}
